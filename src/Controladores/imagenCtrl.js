@@ -28,6 +28,11 @@ setInterval(() => {
 // si alguna parte del pescado muestra deterioro.
 const GRAVEDAD = { fresco: 0, regular: 1, deteriorado: 2 };
 
+// Una parte solo participa en el veredicto si el clasificador esta
+// razonablemente seguro. Por debajo de este % se considera "dudosa"
+// (con 3 clases, ~33% es azar; 46-48% es practicamente un empate).
+const UMBRAL_CONFIANZA = 60;
+
 function resumir(datosIA) {
     if (!datosIA || datosIA.success === false) {
         return { clasificacion: 'error', confianza: 0, criterio: null, detalle: [] };
@@ -38,22 +43,41 @@ function resumir(datosIA) {
         return { clasificacion: 'sin_pescado', confianza: 0, criterio: null, detalle: [] };
     }
 
-    // Peor estado; si dos partes empatan en el peor estado, gana la de mayor confianza
-    const peor = lista.reduce((a, b) => {
+    const detalle = lista.map((r) => ({            // cada parte, para la tesis o una web
+        parte: r.objeto_detectado,
+        clasificacion: r.clasificacion,
+        confianza: r.confianza_clasificacion,
+        cuenta: r.confianza_clasificacion >= UMBRAL_CONFIANZA,
+        probabilidades: r.probabilidades
+    }));
+
+    const confiables = lista.filter((r) => r.confianza_clasificacion >= UMBRAL_CONFIANZA);
+
+    // Ninguna parte es confiable: no se arriesga un veredicto
+    if (confiables.length === 0) {
+        const mejor = lista.reduce((a, b) =>
+            b.confianza_clasificacion > a.confianza_clasificacion ? b : a);
+        return {
+            clasificacion: 'revisar',
+            confianza: mejor.confianza_clasificacion,
+            criterio: null,
+            detalle
+        };
+    }
+
+    // "El peor de los dos" entre las partes confiables;
+    // si empatan en el peor estado, gana la de mayor confianza
+    const peor = confiables.reduce((a, b) => {
         const ga = GRAVEDAD[a.clasificacion], gb = GRAVEDAD[b.clasificacion];
         if (gb !== ga) return gb > ga ? b : a;
         return b.confianza_clasificacion > a.confianza_clasificacion ? b : a;
     });
 
     return {
-        clasificacion: peor.clasificacion,             // fresco | regular | deteriorado
+        clasificacion: peor.clasificacion,             // fresco | regular | deteriorado | revisar
         confianza: peor.confianza_clasificacion,       // % de la parte que decidio
-        criterio: peor.objeto_detectado,               // ojo / pescado: que parte decidio
-        detalle: lista.map((r) => ({                   // cada parte, para la tesis o una web
-            parte: r.objeto_detectado,
-            clasificacion: r.clasificacion,
-            confianza: r.confianza_clasificacion
-        }))
+        criterio: peor.objeto_detectado,               // ojo / cuerpo: que parte decidio
+        detalle
     };
 }
 

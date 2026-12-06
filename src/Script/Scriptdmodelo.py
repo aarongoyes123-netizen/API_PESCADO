@@ -50,8 +50,9 @@ def clasificar_imagen(imagen):
 
     indice = int(np.argmax(pred))
     confianza = float(pred[indice])
+    probabilidades = {class_names[i]: round(float(pred[i]) * 100, 2) for i in range(len(class_names))}
 
-    return class_names[indice], confianza
+    return class_names[indice], confianza, probabilidades
 
 
 def detectar_regiones(ruta_imagen):
@@ -59,16 +60,19 @@ def detectar_regiones(ruta_imagen):
     if imagen is None:
         return None, []
 
-    resultados = modelo_yolo(imagen, verbose=False)
-    regiones = []
+    # Igual que el script de prueba: conf=0.20 y SOLO la mejor deteccion de cada clase
+    resultados = modelo_yolo.predict(imagen, conf=0.20, verbose=False)
+    mejores = {}  # nombre_clase -> region con mayor confianza
 
     for resultado in resultados:
         for box in resultado.boxes:
             clase = int(box.cls[0])
             nombre = resultado.names[clase]
             confianza = float(box.conf[0])
-            x1, y1, x2, y2 = map(int, box.xyxy[0])
+            if nombre in mejores and confianza <= mejores[nombre]["confianza_deteccion"]:
+                continue
 
+            x1, y1, x2, y2 = map(int, box.xyxy[0])
             x1 = max(0, x1)
             y1 = max(0, y1)
             x2 = min(imagen.shape[1], x2)
@@ -78,13 +82,14 @@ def detectar_regiones(ruta_imagen):
             if roi.size == 0:
                 continue
 
-            regiones.append({
+            mejores[nombre] = {
                 "clase": nombre,
                 "confianza_deteccion": confianza,
+                "caja": [x1, y1, x2, y2],
                 "roi": roi
-            })
+            }
 
-    return imagen, regiones
+    return imagen, list(mejores.values())
 
 
 def procesar_imagen(ruta_imagen):
@@ -102,13 +107,15 @@ def procesar_imagen(ruta_imagen):
         clase_detectada = region["clase"]
         roi = region["roi"]
 
-        clase_predicha, confianza = clasificar_imagen(roi)
+        clase_predicha, confianza, probabilidades = clasificar_imagen(roi)
 
         resultados.append({
             "objeto_detectado": clase_detectada,
             "confianza_deteccion": round(region["confianza_deteccion"] * 100, 2),
             "clasificacion": clase_predicha,
-            "confianza_clasificacion": round(confianza * 100, 2)
+            "confianza_clasificacion": round(confianza * 100, 2),
+            "probabilidades": probabilidades,   # las 3 clases, para analizar
+            "caja": region["caja"]              # [x1, y1, x2, y2] de YOLO
         })
 
     return {
