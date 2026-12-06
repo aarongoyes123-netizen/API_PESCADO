@@ -17,7 +17,15 @@ function iniciar() {
     console.log('MODELO: iniciando Python en modo servidor...');
 
     proceso = spawn('python', ['src/Script/Scriptdmodelo.py', '--servidor'], {
-        env: { ...process.env, PYTHONUNBUFFERED: '1' }
+        env: {
+            ...process.env,
+            PYTHONUNBUFFERED: '1',
+            // Ahorro de memoria (Render gratuito = 512 MB):
+            OMP_NUM_THREADS: '1',        // PyTorch/OpenCV con un solo hilo
+            MKL_NUM_THREADS: '1',
+            OPENBLAS_NUM_THREADS: '1',
+            MALLOC_ARENA_MAX: '2'        // evita que la memoria "crezca" foto tras foto
+        }
     });
 
     const rl = readline.createInterface({ input: proceso.stdout });

@@ -1,15 +1,36 @@
-import sys
-import json
-import cv2
-import numpy as np
 import os
 
-os.environ["YOLO_CONFIG_DIR"] = "/tmp"  # establece la variable de entorno para la configuracion de YOLO
+# ---- Ahorro de memoria: deben definirse ANTES de importar numpy/cv2/torch ----
+# Render gratuito tiene 512 MB. Cada hilo extra de PyTorch/OpenMP reserva
+# su propia memoria; con 1 hilo el consumo baja bastante (CPU de Render es 0.1).
+os.environ["YOLO_CONFIG_DIR"] = "/tmp"  # configuracion de YOLO
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
+import sys
+import gc
+import json
+import resource
+import cv2
+import numpy as np
+
+cv2.setNumThreads(1)
+
+
+def memoria_mb():
+    # Pico de memoria del proceso Python (en Linux ru_maxrss viene en KB)
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+
 
 print("Python iniciado", file=sys.stderr, flush=True)
 
 from ultralytics import YOLO
-print("YOLO importado", file=sys.stderr, flush=True)
+import torch
+torch.set_num_threads(1)
+torch.set_num_interop_threads(1)
+print(f"YOLO importado (memoria: {memoria_mb():.0f} MB)", file=sys.stderr, flush=True)
 
 print("Importando LiteRT...", file=sys.stderr, flush=True)
 from ai_edge_litert.interpreter import Interpreter
@@ -17,18 +38,19 @@ print("LiteRT importado", file=sys.stderr, flush=True)
 
 print("Cargando YOLO...", file=sys.stderr, flush=True)
 modelo_yolo = YOLO("src/modelos/best.pt")
-print("YOLO cargado correctamente", file=sys.stderr, flush=True)
+print(f"YOLO cargado correctamente (memoria: {memoria_mb():.0f} MB)", file=sys.stderr, flush=True)
 
 print("Cargando modelo TFLite...", file=sys.stderr, flush=True)
 interpreter = Interpreter(
-    model_path="src/modelos/modelo_clasificacion.tflite"
+    model_path="src/modelos/modelo_clasificacion.tflite",
+    num_threads=1
 )
 interpreter.allocate_tensors()
 
 input_details = interpreter.get_input_details()
 output_details = interpreter.get_output_details()
 
-print("Modelo TFLite cargado correctamente", file=sys.stderr, flush=True)
+print(f"Modelo TFLite cargado correctamente (memoria: {memoria_mb():.0f} MB)", file=sys.stderr, flush=True)
 
 class_names = [
     "deteriorado",
@@ -133,10 +155,14 @@ def modo_servidor():
         if not ruta:
             continue
         try:
-            respuesta = procesar_imagen(ruta)
+            with torch.inference_mode():
+                respuesta = procesar_imagen(ruta)
         except Exception as e:
             respuesta = {"success": False, "mensaje": str(e)}
         print(json.dumps(respuesta), flush=True)
+        # Liberar los recortes e imagenes de esta foto antes de la siguiente
+        gc.collect()
+        print(f"Analisis terminado (pico de memoria: {memoria_mb():.0f} MB)", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

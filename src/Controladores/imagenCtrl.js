@@ -31,7 +31,7 @@ const GRAVEDAD = { fresco: 0, regular: 1, deteriorado: 2 };
 // Una parte solo participa en el veredicto si el clasificador esta
 // razonablemente seguro. Por debajo de este % se considera "dudosa"
 // (con 3 clases, ~33% es azar; 46-48% es practicamente un empate).
-const UMBRAL_CONFIANZA = 60;
+const UMBRAL_CONFIANZA = 50;
 
 function resumir(datosIA) {
     if (!datosIA || datosIA.success === false) {
